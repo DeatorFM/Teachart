@@ -109,6 +109,22 @@ class CellGeometry:
         return f"CellGeometry.positions = {self._positions}"
 
 
+class CellEditorMenu(QMenu):
+    def __init__(self, paste_enabled: bool, i0: bool, ilast: bool, parent=None):
+        super().__init__("Cell options", parent)
+        self.ac_cut = self.addAction(self.tr("Cut element"))
+        self.ac_copy = self.addAction(SvgIcon(":/common/copy"), self.tr("Copy element"))
+        self.ac_paste = self.addAction(SvgIcon(":/common/paste"))
+        self.ac_paste.setEnabled(paste_enabled)
+        self.addSeparator()
+        self.ac_mov_up = self.addAction(SvgIcon(":/common/mov_up"), self.tr("Move element up"))
+        self.ac_mov_up.setEnabled(not i0)
+        self.ac_mov_dwn.setEnabled(not ilast)
+        self.ac_remove_element = self.addAction(
+            self.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)
+        )
+
+
 class CellEditor(QListView):
     geometriesChanged = pyqtSignal()
     elementActivated = pyqtSignal(bool)
