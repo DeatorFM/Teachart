@@ -369,7 +369,10 @@ class CellEditor(QListView):
                     self.move_element_down(index)
                 case self.menu.ac_remove_element():
                     self.model().removeRow(index.row())
+
             self.close_active_editor()
+
+            ev.accept()
 
     def itemDelegateForIndex(self, index: QModelIndex) -> QStyledItemDelegate | None:
         model = index.data()

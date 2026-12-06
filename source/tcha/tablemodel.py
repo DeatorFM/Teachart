@@ -485,9 +485,7 @@ class CellModel(QAbstractListModel):
                     elements = decode_element_data(self.tablemodel.rescont, mime_data.element_data)
 
                     # Paste below row
-                    self.beginInsertRows(
-                        QModelIndex(), row + 1, row + len(elements))
-                    )
+                    self.beginInsertRows(QModelIndex(), row + 1, row + len(elements))
                     for num, element in enumerate(elements, 1):
                         self._data.insert(row + num, element)
                     return True
