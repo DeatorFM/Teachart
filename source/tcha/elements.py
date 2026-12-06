@@ -1,11 +1,11 @@
 import importlib
 from functools import cache
+from pathlib import Path
 
-from nativeelements.baseelement import (
-    BaseElementDefinitions,
-    BaseElementToolset,
-)
-from PyQt6.QtCore import QMimeData
+from nativeelements.baseelement import BaseElementDefinitions, BaseElementModel, BaseElementToolset
+from PyQt6.QtCore import QByteArray, QDataStream, QIODevice, QMimeData
+from tcha.error import StandardLogger
+from tcha.resmanager import ResourceContainer
 
 """
 Module to import element modules.
@@ -87,3 +87,31 @@ def get_toolsets() -> dict[str, BaseElementToolset]:
         key: getattr(importlib.import_module(val["module"]), val["definitions"])
         for key, val in NATIVE_ELEMENTS.items()
     }
+
+
+def decode_element_data(rescont: ResourceContainer, bytearr: QByteArray) -> list[BaseElementModel]:
+    """Decodes the bytes to a list of elements"""
+    stream = QDataStream(bytearr, QIODevice.OpenModeFlag.ReadOnly)
+    models = []
+    while not stream.atEnd():
+        name = stream.readQString()
+        definition = get_definitions(name)
+        if definition:
+            resource = stream.readQString()
+            if resource:
+                resobj = rescont.save(definition.type(), Path(resource))
+            else:
+                resobj = rescont.create(definition.type())
+            device = stream.device()
+            if device:
+                model = definition.model_from_bytes(resobj, stream)
+                if model:
+                    models.append(model)
+        else:
+            StandardLogger.error(
+                f"Decoding element data failed: No definition for {name}",
+                extra={"sender": "TABLEMODEL"},
+            )
+            break
+    StandardLogger.debug(f"Decoded models: {models}", extra={"sender": "TABLEMODEL"})
+    return models

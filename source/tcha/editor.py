@@ -43,6 +43,7 @@ from tcha.lfio import LessonFile
 from tcha.settings import Settings
 from tcha.table import Table
 from tcha.tablemodel import TableModel
+from tcha.utils import ClipboardStatus
 from ui.ui_editor import Ui_Editor
 
 
@@ -192,7 +193,6 @@ class Editor(BaseMainWindow):
 
         self.ui.table.editingLevelChanged.connect(self.editing_level_changed)
         self.ui.table.currentEditorIndexChanged.connect(self.current_editor_index_changed)
-        self.ui.table.clipboardChanged.connect(self.clipboard_changed)
         self.ui.table.changeMade.connect(self.set_unsaved)
 
         self.ui.ac_cell_finish_editing.triggered.connect(self.table.close_active_editor)
@@ -212,6 +212,8 @@ class Editor(BaseMainWindow):
 
         self.ui.tb_row_up.clicked.connect(lambda: self.table.scroll_by(-1))
         self.ui.tb_row_down.clicked.connect(lambda: self.table.scroll_by(1))
+
+        ClipboardStatus.contentChanged.connect(self.clipboard_changed)
 
     def path(self) -> str | None:
         return self.lessonfile.path
@@ -508,7 +510,9 @@ Table size (R|C):  {self.tablemodel.rowCount()} | {self.tablemodel.columnCount()
             self.ui.ac_copy.setEnabled(True)
             self.ui.ac_paste.setEnabled(self.table.can_paste())
             self.ui.ac_freeze_row.setEnabled(True)
-            self.ui.ac_from_clipboard.setEnabled(self.table.can_create_from_clipboard())
+            self.ui.ac_from_clipboard.setEnabled(
+                ClipboardStatus.content_type() == ClipboardContent.ElementData
+            )
             self.ui.ac_goto_active.setEnabled(True)
             self.ui.lb_editing_mode.setText(self.tr("EDIT MODE: Cell"))
 
@@ -573,41 +577,6 @@ Table size (R|C):  {self.tablemodel.rowCount()} | {self.tablemodel.columnCount()
             print(self.lesson)
         except AttributeError:
             pass
-
-    def check_clipboard(self) -> None:
-        """Checks whether the mime type of the clipboard data is supported by one of the elements"""
-        clipboard = QApplication.clipboard()
-        if clipboard:
-            mime = clipboard.mimeData()
-            for definition in self.element_definitions.values():
-                if definition.supports_mime_data(mime):
-                    self.def_for_mime_type = definition
-                    self.ui.ac_from_clipboard.setEnabled(True)
-                    StandardLogger.debug(
-                        f"Supported definition for current mime types: {self.def_for_mime_type}",
-                        extra={"sender": "EDITOR"},
-                    )
-                    return
-
-            if self.has_index_copied() and self.ui.table.editor:
-                self.ui.ac_paste.setEnabled(True)
-            else:
-                self.ui.ac_paste.setEnabled(False)
-
-        self.def_for_mime_type = None
-        self.ui.ac_from_clipboard.setEnabled(False)
-        StandardLogger.debug(
-            f"Supported definition for current mime types: {self.def_for_mime_type}",
-            extra={"sender": "EDITOR"},
-        )
-
-    def has_index_copied(self) -> bool:
-        """Checks if the clipboard contains data of the application specific 'application/x-teachart'-format"""
-        clipboard = QApplication.clipboard()
-        if clipboard:  # noqa: SIM102
-            if "application/x-teachart" in clipboard.mimeData().formats():
-                return True
-        return False
 
     # Presenter Functions
 

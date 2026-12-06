@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,7 +29,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import QFont, QGuiApplication
 from PyQt6.QtWidgets import QHeaderView
 from tcha.consts import ResourceFlag
-from tcha.elements import get_definitions
+from tcha.elements import decode_element_data, get_definitions
 from tcha.error import StandardLogger
 from tcha.resmanager import ResourceContainer
 from tcha.utils import debug_enabled
@@ -125,7 +125,7 @@ class CellItem(list):
             return
         raise TypeError(f"Argument must be of type of BaseElementModel but type is {type(object)}")
 
-    def rects(self, top_left: QPoint = QPoint(0, 0)) -> list[QRect]:
+    def rects(self, top_left: QPoint = QPoint(0, 0)) -> list[QRect]:  # noqa: B008
         """Returns a list of QRects of each model."""
         y_offset = 0
         rects = []
@@ -469,15 +469,33 @@ class CellModel(QAbstractListModel):
 
             source_idx = self.index(mime_data.cell_row)
 
-            if not parent.isValid():
-                if source_idx.row() != row:
-                    self.moveRow(QModelIndex(), source_idx.row(), QModelIndex(), row)
+            if action == Qt.DropAction.MoveAction:
+                if not parent.isValid():
+                    if source_idx.row() != row:
+                        self.moveRow(QModelIndex(), source_idx.row(), QModelIndex(), row)
+                        return True
+
+                # For dropping onto an item (valid parent)
+                elif source_idx != parent:
+                    self.moveRow(QModelIndex(), source_idx.row(), QModelIndex(), parent.row())
                     return True
 
-            # For dropping onto an item (valid parent)
-            elif source_idx != parent:
-                self.moveRow(QModelIndex(), source_idx.row(), QModelIndex(), parent.row())
-                return True
+            elif action == Qt.DropAction.CopyAction:
+                if mime_data.level == 0:
+                    elements = decode_element_data(self.tablemodel.rescont, mime_data.element_data)
+
+                    # Paste below row
+                    self.beginInsertRows(
+                        QModelIndex(), row + 1, row + len(elements))
+                    )
+                    for num, element in enumerate(elements, 1):
+                        self._data.insert(row + num, element)
+                    return True
+                elif mime_data.level == 1:
+                    elements = decode_element_data(self.tablemodel.rescont, mime_data.element_data)
+                    if elements:
+                        self._data.insert(row + 1, elements.pop())
+                        return True
 
         return False
 
@@ -752,7 +770,7 @@ class TableModel(QAbstractTableModel):
         except IndexError:
             return False
 
-    def insertRows(self, row: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:
+    def insertRows(self, row: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:  # noqa: B008
         """Inserts new row after the given row"""
         row = row if row > -1 else self.rowCount()
         try:
@@ -776,7 +794,7 @@ class TableModel(QAbstractTableModel):
         except IndexError:
             return False
 
-    def insertColumns(self, column: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:
+    def insertColumns(self, column: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:  # noqa: B008
         column = column if column > -1 else self.columnCount()
         try:
             self.beginInsertColumns(parent, column, column + count - 1)
@@ -793,7 +811,7 @@ class TableModel(QAbstractTableModel):
         except IndexError:
             return False
 
-    def removeRows(self, row: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:
+    def removeRows(self, row: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:  # noqa: B008
         if row < 0 or row >= len(self._data) or self.rowCount() == 1:
             return False
         self.beginRemoveRows(parent, row, row + count - 1)
@@ -807,7 +825,7 @@ class TableModel(QAbstractTableModel):
         self.modelChanged.emit()
         return True
 
-    def removeColumns(self, column: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:
+    def removeColumns(self, column: int, count: int, parent: QModelIndex = QModelIndex()) -> bool:  # noqa: B008
         if column < 0 or column >= self.columnCount() or self.columnCount() == 1:
             return False
         self.beginRemoveColumns(parent, column, column + count - 1)
@@ -873,13 +891,12 @@ class TableModel(QAbstractTableModel):
         if not parent.isValid():
             return False
 
-        mime_data = decode_mime_data(data)
-        if not mime_data:  # noqa: SIM103
+        if not MimeData.is_valid():  # noqa: SIM103
             return False
 
         return True
 
-    def _decode_element_data(self, bytearr: QByteArray) -> list[BaseElementModel]:
+    def decode_element_data(self, bytearr: QByteArray) -> list[BaseElementModel]:
         """Decodes the bytes to a list of elements"""
         stream = QDataStream(bytearr, QIODevice.OpenModeFlag.ReadOnly)
         models = []
@@ -935,7 +952,7 @@ class TableModel(QAbstractTableModel):
                     if source_idx == parent and mime_data.model_id == self.model_id:
                         # Internal cell move
                         cmodel = CellModel(target_cell, source_idx)
-                        return cmodel.dropMimeData(data, action, row, column, parent)
+                        return cmodel.dropmime_data(data, action, row, column, parent)
 
                     else:
                         # Move between cells
@@ -968,14 +985,16 @@ class TableModel(QAbstractTableModel):
                                         ),
                                         0,
                                     )
-                                    models = self._decode_element_data(mime_data.element_data)
+                                    models = decode_element_data(
+                                        self.rescont, mime_data.element_data
+                                    )
                                     if models:
                                         for model in models:
                                             new_item.append(model)
                                         return self.setData(parent, new_item)
 
                             elif dialog.selected_paste_method() == 2:  # Append to cell
-                                models = self._decode_element_data(mime_data.element_data)
+                                models = decode_element_data(self.rescont, mime_data.element_data)
                                 destination_item = parent.data()
                                 if models:
                                     for model in models:
@@ -984,7 +1003,7 @@ class TableModel(QAbstractTableModel):
                                     return True
                     else:
                         destination_item = parent.data()
-                        models = self._decode_element_data(mime_data.element_data)
+                        models = decode_element_data(self.rescont, mime_data.element_data)
                         for model in models:
                             destination_item.append(model)
                         self.dataChanged.emit(parent, parent)
@@ -994,7 +1013,7 @@ class TableModel(QAbstractTableModel):
 
                 if mime_data.level == 1:  # Model is copied
                     destination_item: CellItem = parent.data()
-                    model = self._decode_element_data(mime_data.element_data)
+                    model = decode_element_data(self.rescont, mime_data.element_data)
                     if model:
                         destination_item.append(model.pop())
                         return True
@@ -1128,7 +1147,7 @@ class IndexModel(QAbstractListModel):
             max_idx = self.index(max_row, 0)
             self.dataChanged.emit(QModelIndex(min_idx), QModelIndex(max_idx))
 
-    def columnCount(self, parent=QModelIndex()):
+    def columnCount(self, parent=QModelIndex()):  # noqa: B008
         return 1
 
     def rowCount(self, parent=...):

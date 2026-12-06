@@ -15,7 +15,6 @@ from PyQt6.QtCore import (
     QAbstractItemModel,
     QByteArray,
     QEvent,
-    QItemSelectionModel,
     QMimeData,
     QModelIndex,
     QObject,
@@ -64,7 +63,6 @@ from tcha.consts import (
 )
 from tcha.elements import (
     compatible_mime_types,
-    definition_for_mime_data,
 )
 from tcha.error import StandardLogger
 from tcha.settings import Settings
@@ -75,6 +73,7 @@ from tcha.tablemodel import (
     TableModel,
     Trindex,
 )
+from tcha.utils import ClipboardStatus
 
 
 class CellGeometry:
@@ -110,19 +109,24 @@ class CellGeometry:
 
 
 class CellEditorMenu(QMenu):
-    def __init__(self, paste_enabled: bool, i0: bool, ilast: bool, parent=None):
+    def __init__(self, parent=None):
         super().__init__("Cell options", parent)
         self.ac_cut = self.addAction(self.tr("Cut element"))
         self.ac_copy = self.addAction(SvgIcon(":/common/copy"), self.tr("Copy element"))
         self.ac_paste = self.addAction(SvgIcon(":/common/paste"))
-        self.ac_paste.setEnabled(paste_enabled)
+        self.ac_paste.setEnabled(False)
         self.addSeparator()
         self.ac_mov_up = self.addAction(SvgIcon(":/common/mov_up"), self.tr("Move element up"))
-        self.ac_mov_up.setEnabled(not i0)
-        self.ac_mov_dwn.setEnabled(not ilast)
+        self.ac_mov_dwn = self.addAction(SvgIcon(":/common/mov_dwn"), self.tr("Move element down"))
         self.ac_remove_element = self.addAction(
             self.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)
         )
+
+    def exec(self, pos=QPoint, paste_enabled: bool = False, i0: bool = False, ilast: bool = False):
+        self.ac_paste.setEnabled(paste_enabled)
+        self.ac_mov_up.setEnabled(not i0)
+        self.ac_mov_dwn.setEnabled(not ilast)
+        return super().exec(pos, None)
 
 
 class CellEditor(QListView):
@@ -151,6 +155,8 @@ class CellEditor(QListView):
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
+
+        self.menu = CellEditorMenu(self)
 
         self._editor_just_destroyed = False
         self._drag_start_position: QPoint | None = None
@@ -228,19 +234,19 @@ class CellEditor(QListView):
             self.setCurrentIndex(QModelIndex())
             model.removeRow(index.row())
 
-    def move_element_up(self) -> None:
+    def move_element_up(self, index=QModelIndex()) -> None:  # noqa: B008
         """Move element with active editor up by one"""
         model = self.model()
-        index = self.currentIndex()
-        if index.row() > 0:
-            model.moveRow(QModelIndex(), index.row(), QModelIndex(), index.row() - 1)
+        idx = index if index.isValid() else self.currentIndex()
+        if idx.row() > 0:
+            model.moveRow(QModelIndex(), idx.row(), QModelIndex(), idx.row() - 1)
 
-    def move_element_down(self) -> None:
+    def move_element_down(self, index=QModelIndex()) -> None:  # noqa: B008
         """Move element with active editor down by one"""
         model = self.model()
-        index = self.currentIndex()
-        if index.row() != model.rowCount() - 1:
-            model.moveRow(QModelIndex(), index.row(), QModelIndex(), index.row() + 1)
+        idx = index if index.isValid() else self.currentIndex()
+        if idx.row() != model.rowCount() - 1:
+            model.moveRow(QModelIndex(), idx.row(), QModelIndex(), idx.row() + 1)
 
     def clear_item(self) -> None:
         """Removes all objects from the current CellItem"""
@@ -275,6 +281,12 @@ class CellEditor(QListView):
             clipboard = QApplication.clipboard()
             mime_data = self.model().mimeData([index], Qt.DropAction.CopyAction)
             clipboard.setMimeData(mime_data)
+
+    def paste_index(self, index: QModelIndex) -> None:
+        if index.isValid():
+            clipboard = QApplication.clipboard()
+            mime_data = clipboard.mimeData()
+            self.model().dropMimeData(mime_data, Qt.DropAction.CopyAction, index.row(), 0, index)
 
     def copy_current_index(self) -> None:
         if (
@@ -335,6 +347,29 @@ class CellEditor(QListView):
             )
         else:
             event.ignore()
+
+    def contextMenuEvent(self, ev: QContextMenuEvent):
+        index = self.indexAt(ev.pos())
+        if index.isValid():
+            action = self.menu.exec(
+                ev.globalPos(),
+                ClipboardStatus.content_type() == ClipboardContent.CopiedIndex,
+                index.row() == 0,
+                index.row() == self.model().rowCount() - 1,
+            )
+
+            match action:
+                case self.menu.ac_copy():
+                    self.copy_index(index)
+                case self.menu.ac_paste():
+                    self.paste_index(index)
+                case self.menu.ac_mov_up():
+                    self.move_element_up(index)
+                case self.menu.ac_mov_dwn():
+                    self.move_element_down(index)
+                case self.menu.ac_remove_element():
+                    self.model().removeRow(index.row())
+            self.close_active_editor()
 
     def itemDelegateForIndex(self, index: QModelIndex) -> QStyledItemDelegate | None:
         model = index.data()
@@ -553,7 +588,6 @@ class BaseTable(QTableView):
         self._editor: CellEditor | None = None
         self._drag_start_position: QPoint | None = None
         self._visible_row = -1
-        self._definition_for_mime_data = None
         self._toolset_reference: dict[str, BaseElementDefinitions] | None = None
         self._element_selection = Settings.value("User/editor.single_selection")
         self._entered_cell = CellGeometry(QModelIndex())
@@ -592,8 +626,6 @@ class BaseTable(QTableView):
 
         self.count_label = QLabel()
 
-        QApplication.clipboard().changed.connect(self._on_clipboard_changed)
-
     @property
     def editor(self) -> CellEditor | None:
         return self._editor
@@ -609,22 +641,12 @@ class BaseTable(QTableView):
 
     # States
 
-    def cell_copied(self) -> bool:
-        mime_data = QApplication.clipboard().mimeData()
-        return mime_data and "application/x-teachart" in mime_data.formats()
-
-    def check_clipboard(self) -> None:
-        self._on_clipboard_changed()
-
     def editing_level(self) -> EditingLevel:
         if self.editor:
             if self.editor.state() == QListView.State.EditingState:
                 return EditingLevel.CellEditing | EditingLevel.ElementEditing
             return EditingLevel.CellEditing
         return EditingLevel.NoEditing
-
-    def can_create_from_clipboard(self) -> bool:
-        return bool(self._definition_for_mime_data)
 
     # Model connection and signal handling
 
@@ -722,26 +744,6 @@ class BaseTable(QTableView):
                 Qt.ItemDataRole.EditRole,
             )
 
-    def _on_clipboard_changed(self) -> None:
-        flags = ClipboardContent(0)
-        mime_data = QApplication.clipboard().mimeData()
-        if mime_data:
-            self._definition_for_mime_data = definition_for_mime_data(mime_data)
-            if self._definition_for_mime_data:
-                flags |= ClipboardContent.ElementData
-
-            if "application/x-teachart" in mime_data.formats():
-                flags |= ClipboardContent.CopiedIndex
-
-        if not flags:
-            flags = ClipboardContent.NotParsable
-
-        StandardLogger.debug(
-            f"Clipboard data changed with flags '{flags}' and parsable definition '{self._definition_for_mime_data}'.",
-            extra={"sender": "TABLE"},
-        )
-        self.clipboardChanged.emit(flags)
-
     # Editor interaction
 
     @pyqtSlot(QAction)
@@ -774,8 +776,8 @@ class BaseTable(QTableView):
             model.create_model(action.data())
 
     def add_clipboard_data(self) -> None:
-        if self.editor and self.can_create_from_clipboard():
-            self.editor.model().create_from_clipboard(self._definition_for_mime_data)
+        if self.editor and ClipboardStatus.content_type() == ClipboardContent.ElementData:
+            self.editor.model().create_from_clipboard(ClipboardStatus.element_definition())
 
     def add_column_after_current(self) -> None:
         current = self.currentIndex()
@@ -824,7 +826,7 @@ class BaseTable(QTableView):
             self.verticalHeader().resizeSections()
             super().paintEvent(e)
 
-    def update_row_geometries(self, index: QModelIndex = QModelIndex()) -> None:
+    def update_row_geometries(self, index: QModelIndex = QModelIndex()) -> None:  # noqa: B008
         if index.isValid():
             self.verticalHeader().resizeSection(index.row(), self.sizeHintForRow(index.row()))
         self.update(index)
@@ -1000,12 +1002,6 @@ class BaseTable(QTableView):
 
     def can_copy(self) -> bool:
         return self.currentIndex().isValid()
-
-    def can_paste(self) -> bool:
-        mime_data = QApplication.clipboard().mimeData()
-        if mime_data:
-            return "application/x-teachart" in mime_data.formats()
-        return False
 
     def copy_index(self, index: QModelIndex) -> None:
         if index.isValid():  # noqa: SIM102
@@ -1511,7 +1507,7 @@ class Table(BaseTable):
             self.setCurrentIndex(index)
             self.menu.open_(
                 ev.globalPos(),
-                self.cell_copied(),
+                ClipboardStatus.content_type() == ClipboardContent.CopiedIndex,
                 self.has_frozen_row() and index.row() == self.frozen_table.frozen_row,
             )
             self.close_active_editor()
@@ -1653,7 +1649,7 @@ class FrozenRowTable(BaseTable):
         else:
             return super().sizeHint()
 
-    def update_row_geometries(self, index: QModelIndex = QModelIndex()):
+    def update_row_geometries(self, index: QModelIndex = QModelIndex()):  # noqa: B008
         super().update_row_geometries(index)
         self._table.update_row_geometries(index)
         self.sizeChanged.emit(self.sizeHint().height())
@@ -1669,7 +1665,7 @@ class FrozenRowTable(BaseTable):
             self.setCurrentIndex(index)
             self._table.menu.open_(
                 ev.globalPos(),
-                self._table.cell_copied(),
+                ClipboardStatus.content_type() == ClipboardContent.CopiedIndex,
                 index.row() == self.frozen_row,
             )
             self._table.close_active_editor()

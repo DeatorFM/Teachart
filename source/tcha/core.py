@@ -8,7 +8,12 @@ from shutil import rmtree
 from threading import Lock
 
 from PyQt6.QtCore import QT_TR_NOOP as tr
-from PyQt6.QtCore import QDateTime, QLocale, QObject, QTimer, pyqtSignal
+from PyQt6.QtCore import (
+    QLocale,
+    QObject,
+    QTimer,
+    pyqtSignal,
+)
 from PyQt6.QtGui import QIcon
 from PyQt6.QtSql import QSqlDatabase, QSqlQuery
 from PyQt6.QtWidgets import (
@@ -24,7 +29,6 @@ from tcha.consts import AppState, DisplayMode
 from tcha.dbmodels import (
     CourseModel,
     ScheduleModel,
-    StudentModel,
     check_database,
     create_database,
 )
@@ -34,57 +38,7 @@ from tcha.error import ErrorCode, IOLogger, StandardLogger
 from tcha.lfio import LessonFile
 from tcha.settings import AppInfo, ReturnFlags, Settings, Values
 from tcha.start import OpenFileModel
-from tcha.utils import WinApi, parse_args
-
-
-def test_lesson_models(db) -> tuple[CourseModel, ScheduleModel, StudentModel]:
-    cmodel = CourseModel(db)
-    cmodel.add_course("A1 Business (Oct 2023)", 90)
-    cmodel.add_course("Feng", 45)
-    cmodel.add_course("A1 Intensiv Aug 2024", 150)
-    cmodel.add_course("Aoki", 60)
-
-    smodel = ScheduleModel(db)
-    smodel.add_schedule(
-        1,
-        QDateTime(2025, 6, 15, 14, 30, 0),
-        1263039429114341325,
-        "D:/Dokumente/thislesson1.lesson",
-    )
-    smodel.add_schedule(
-        2,
-        QDateTime(2025, 9, 6, 10, 15, 0),
-        -232133682615210308,
-        "D:/Dokumente/thislesson2.lesson",
-    )
-    smodel.add_schedule(
-        3,
-        QDateTime(2025, 8, 31, 12, 0, 0),
-        -4626562671928849836,
-        "D:/Dokumente/thislesson3.lesson",
-    )
-    smodel.add_schedule(
-        4,
-        QDateTime(2025, 12, 20, 11, 20, 0),
-        3514653705253326921,
-        "D:/Dokumente/thislesson4.lesson",
-    )
-
-    tmodel = StudentModel(db)
-    tmodel.add_student("Yuta Katsumata", 1, "yuta.katsumata@toppan-europe.com")
-    tmodel.add_student("Yukiko Wada", 1, "germany.dus922@gmail.com")
-    tmodel.add_student("Hiroki Shinoda", 1, "shinoda-h@marubeni.com")
-    tmodel.add_student("Hongyu Feng", 2, "tianzhongzhishu37@gmail.com")
-    tmodel.add_student("Chika Okura", 3, "okura.c@yahoo.jp")
-    tmodel.add_student("Akihisa Yamada", 3, "akihisa.yamada@gmail.com")
-    tmodel.add_student("Ayumi Oshima", 3, "ayushi93@gmail.com")
-    tmodel.add_student("Aya Shinozaki", 3, "shinooya1138@icloud.com")
-    tmodel.add_student("Hiromi Fujisawa", 3, "hiromi.love89@gmail.com")
-    tmodel.add_student("Amane Tomita", 3, "amnto96@yahoo.jp")
-    tmodel.add_student("Ayako Kimura", 3, "ayakk8290@icloud.com")
-    tmodel.add_student("Hisayuki Aoki", 4, "hisa10532@gmail.com")
-
-    return cmodel, smodel, tmodel
+from tcha.utils import ClipboardStatus, WinApi, parse_args
 
 
 class StateManager(QObject):
@@ -205,6 +159,8 @@ class AppCore(QApplication, metaclass=MetaApp):
 
         self._state_manager.restartReqested.connect(self._on_restart_requested)
         self._state_manager.restartAuthorised.connect(self.restart)
+
+        self.clipboard().changed.connect(ClipboardStatus.update)
 
     @cache
     @staticmethod

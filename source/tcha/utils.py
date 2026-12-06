@@ -9,11 +9,15 @@ from functools import cache
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication
-from tcha.consts import DisplayMode
+from tcha.consts import ClipboardContent, DisplayMode
+from tcha.elements import BaseElementDefinitions, definition_for_mime_data
 from tcha.error import StandardLogger
 
 # AppCore values convenience access
+
+TCHA_IDENTIFIER = 0x54434841
 
 
 def debug_enabled() -> bool:
@@ -32,6 +36,35 @@ def source_id() -> str:
 
 def core() -> QApplication:
     return QApplication.instance()
+
+
+class ClipboardStatus(QObject):
+    contentChanged = pyqtSignal(ClipboardContent)
+    _content_type = ClipboardContent.NotParsable
+    _element_def = None
+
+    @classmethod
+    def update(cls) -> None:
+        clipboard = QApplication.clipboard()
+        mime_data = clipboard.mimeData()
+        if mime_data.hasFormat("application/x-teachart"):
+            cls._content_type = ClipboardContent.CopiedIndex
+            cls.contentChanged.emit(cls._content_type)
+            return
+
+        cls._element_def = definition_for_mime_data(mime_data)
+
+        cls.contentChanged.emit(
+            ClipboardContent.ElementData if cls._element_def else ClipboardContent.NotParsable
+        )
+
+    @classmethod
+    def content_type(cls) -> ClipboardContent:
+        return cls._content_type
+
+    @classmethod()
+    def element_definition(cls) -> BaseElementDefinitions | None:
+        return cls._element_def
 
 
 @dataclass(frozen=True)
