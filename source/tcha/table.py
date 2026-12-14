@@ -1335,6 +1335,30 @@ class Table(BaseTable):
         if self.currentIndex().isValid():
             self.scroll_to_index(self.currentIndex().row(), self.currentIndex().column())
 
+    def go_to_index(self, by_row: int, by_column: int) -> None:
+        row_index = self.currentIndex().row()
+        col_index = self.currentIndex().column()
+        
+        row_index += by_row
+        col_index += by_column
+        new_index = self.index(row_index, col_index)
+
+        if row_index < 0 or col_index < 0:
+            row_index = 0 if row_index < 0 else row_index
+            col_index = 0 if col_index < 0 else col_index
+
+        if self.isRowHidden(row_index):
+            self.scroll_to_index(row_index, col_index)
+
+        if new_index.isValid():
+            self.close_active_editor()
+            if row_index != self._frozen_row:
+                self.edit(new_index)
+                self.setCurrentIndex(new_index)
+            else:
+                self.frozen_table.edit(new_index)
+                self.setCurrentIndex(new_index)
+
     # View mode handling
 
     def set_view_mode(self, mode: TableViewMode) -> None:
@@ -1472,22 +1496,42 @@ class Table(BaseTable):
 
     def keyPressEvent(self, e: QKeyEvent):
         if Qt.KeyboardModifier.ControlModifier in e.keyCombination().keyboardModifiers():
-            if e.key() == Qt.Key.Key_Down:
-                self.scroll_by(1)
-                e.accept()
-                return
-            elif e.key() == Qt.Key.Key_Up:
-                self.scroll_by(-1)
-                e.accept()
-                return
-            elif e.key() == Qt.Key.Key_Right:
-                self.scroll_by(0, 1)
-                e.accept()
-                return
-            elif e.key() == Qt.Key.Key_Left:
-                self.scroll_by(0, -1)
-                e.accept()
-                return
+            match e.key()
+                case Qt.Key.Key_Down:
+                    self.scroll_by(1)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Up:
+                    self.scroll_by(-1)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Right:
+                    self.scroll_by(0, 1)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Left:
+                    self.scroll_by(0, -1)
+                    e.accept()
+                    return
+
+        elif not e.keyboardModifiers():
+            match e.key():
+                case Qt.Key.Key_Down:
+                    self.go_to_index(1, 0)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Up:
+                    self.go_to_index(-1, 0)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Right:
+                    self.go_to_index(0, 1)
+                    e.accept()
+                    return
+                case Qt.Key.Key_Left:
+                    self.go_to_index(0, -1)
+                    e.accept()
+                    return
 
         super().keyPressEvent(e)
 
