@@ -53,7 +53,6 @@ from PyQt6.QtWidgets import (
     QTableView,
     QWidget,
 )
-from shiboken6 import isValid
 from styling.utils import SvgIcon
 from tcha.consts import (
     CellAction,
