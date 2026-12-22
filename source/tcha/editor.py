@@ -113,7 +113,7 @@ class Editor(BaseMainWindow):
         self.ui.add_element_actions(self.element_definitions)
         self.connect_signals()
         self.setMouseTracking(True)
-        self.table.check_clipboard()
+        ClipboardStatus.update()
 
     def initialise_editor(self):
         debug_tag = "(Debug-Mode)" if utils.debug_enabled() else ""
@@ -508,7 +508,9 @@ Table size (R|C):  {self.tablemodel.rowCount()} | {self.tablemodel.columnCount()
             self.ui.ac_clear_cell.setEnabled(True)
             self.ui.menu_elements.setEnabled(True)
             self.ui.ac_copy.setEnabled(True)
-            self.ui.ac_paste.setEnabled(self.table.can_paste())
+            self.ui.ac_paste.setEnabled(
+                ClipboardStatus.content_type() == ClipboardContent.CopiedIndex
+            )
             self.ui.ac_freeze_row.setEnabled(True)
             self.ui.ac_from_clipboard.setEnabled(
                 ClipboardStatus.content_type() == ClipboardContent.ElementData
@@ -712,6 +714,7 @@ Table size (R|C):  {self.tablemodel.rowCount()} | {self.tablemodel.columnCount()
                 return
 
         Settings.set_value("Application/editor.window_size", self.size())
+        Settings.set_value("Application/editor.maximized", self.isMaximized())
 
         if self.presenter_mode:
             self.presenterClosed.emit()

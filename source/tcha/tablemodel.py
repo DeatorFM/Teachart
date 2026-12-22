@@ -886,10 +886,7 @@ class TableModel(QAbstractTableModel):
         if not data.hasFormat("application/x-teachart"):
             return False
 
-        if not parent.isValid():
-            return False
-
-        if not MimeData.is_valid():  # noqa: SIM103
+        if not parent.isValid():  # noqa: SIM103
             return False
 
         return True

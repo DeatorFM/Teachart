@@ -464,6 +464,7 @@ class Values:
         "Application/recent": Value([], list, True),
         "Application/first_startup": Value(True, bool, False, lambda val: word_as_bool(val)),
         "Application/editor.window_size": Value(QSize(850, 500), QSize, True),
+        "Application/editor.maximized": Value(False, bool, True, lambda val: word_as_bool(val)),
     }
 
     def __init__(self):

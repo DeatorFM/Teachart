@@ -1,8 +1,9 @@
 from nativeelements.baseelement import BaseElementDefinitions, BaseElementToolset
-from PyQt6.QtCore import QCoreApplication, QDateTime, QLocale, QMetaObject, QPoint, QSize, Qt
+from PyQt6.QtCore import QCoreApplication, QDateTime, QLocale, QMetaObject, QSize, Qt
 from PyQt6.QtGui import QAction, QActionGroup, QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
+    QApplication,
     QButtonGroup,
     QDateTimeEdit,
     QDockWidget,
@@ -42,7 +43,11 @@ class Ui_Editor(object):
 
     def setupUi(self, MainWindow: QMainWindow):
         MainWindow.setObjectName("EditorView")
-        MainWindow.resize(Settings.value("Application/editor.window_size"))
+        window_size = Settings.value("Application/editor.window_size")
+        if Settings.value("Application/editor.maximized"):
+            MainWindow.showMaximized()
+        else:
+            MainWindow.resize(window_size)
         MainWindow.setDocumentMode(True)
         MainWindow.setDockOptions(
             QMainWindow.DockOption.AllowTabbedDocks
@@ -916,7 +921,7 @@ class Ui_Editor(object):
         for key in edefinitions:  # noqa: PLC0206
             action = edefinitions[key].action(self.menu_elements)
             self.menu_elements.addAction(action)
-            self.table.menu.menu_elements.addAction(action)
+            self.table.menu.menu_element.addAction(action)
 
     def add_toolsets(
         self, window: QMainWindow, edefinitions: dict[str, BaseElementDefinitions]

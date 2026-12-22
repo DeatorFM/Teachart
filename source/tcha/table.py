@@ -1,5 +1,6 @@
 import bisect
 from collections.abc import Iterator
+from hmac import new
 from itertools import accumulate
 
 from nativeelements.baseelement import (
@@ -112,13 +113,15 @@ class CellEditorMenu(QMenu):
         super().__init__("Cell options", parent)
         self.ac_cut = self.addAction(self.tr("Cut element"))
         self.ac_copy = self.addAction(SvgIcon(":/common/copy"), self.tr("Copy element"))
-        self.ac_paste = self.addAction(SvgIcon(":/common/paste"))
+        self.ac_paste = self.addAction(SvgIcon(":/common/paste"), self.tr("Paste element"))
         self.ac_paste.setEnabled(False)
         self.addSeparator()
-        self.ac_mov_up = self.addAction(SvgIcon(":/common/mov_up"), self.tr("Move element up"))
-        self.ac_mov_dwn = self.addAction(SvgIcon(":/common/mov_dwn"), self.tr("Move element down"))
+        self.ac_mov_up = self.addAction(SvgIcon(":/common/move_up"), self.tr("Move element up"))
+        self.ac_mov_dwn = self.addAction(
+            SvgIcon(":/common/move_down"), self.tr("Move element down")
+        )
         self.ac_remove_element = self.addAction(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)
+            self.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon), self.tr("Remove element")
         )
 
     def exec(self, pos=QPoint, paste_enabled: bool = False, i0: bool = False, ilast: bool = False):
@@ -316,6 +319,18 @@ class CellEditor(QListView):
         if new_idx.isValid():
             self.setCurrentIndex(new_idx)
 
+    def go_index_by(self, by_row: int) -> None:
+        row_index = self.currentIndex().row()
+
+        row_index += by_row
+
+        new_index = self.model().index(row_index, 0)
+
+        if new_index.isValid():
+            self.close_active_editor()
+            self.edit(new_index)
+            self.setCurrentIndex(new_index)
+
     def mouseMoveEvent(self, event):
         if not (event.buttons() & Qt.MouseButton.LeftButton):
             return
@@ -332,6 +347,24 @@ class CellEditor(QListView):
         mime_data = self.model().mimeData([self.currentIndex()], Qt.DropAction.MoveAction)
         drag.setMimeData(mime_data)
         drag.exec(Qt.DropAction.MoveAction)
+
+    def keyPressEvent(self, ev: QKeyEvent):
+        if ev.modifiers() == Qt.KeyboardModifier.AltModifier:
+            match ev.key():
+                case Qt.Key.Key_Up:
+                    self.go_index_by(-1)
+                    ev.accept()
+                    return
+                case Qt.Key.Key_Down:
+                    self.go_index_by(1)
+                    ev.accept()
+                    return
+                case _:
+                    ev.accept()
+                    return
+        ev.ignore()
+        return
+        # return super().keyPressEvent(ev)
 
     def dropEvent(self, event: QDropEvent):
         if event.source() == self:
@@ -358,15 +391,15 @@ class CellEditor(QListView):
             )
 
             match action:
-                case self.menu.ac_copy():
+                case self.menu.ac_copy:
                     self.copy_index(index)
-                case self.menu.ac_paste():
+                case self.menu.ac_paste:
                     self.paste_index(index)
-                case self.menu.ac_mov_up():
+                case self.menu.ac_mov_up:
                     self.move_element_up(index)
-                case self.menu.ac_mov_dwn():
+                case self.menu.ac_mov_dwn:
                     self.move_element_down(index)
-                case self.menu.ac_remove_element():
+                case self.menu.ac_remove_element:
                     self.model().removeRow(index.row())
 
             self.close_active_editor()
@@ -487,7 +520,11 @@ class CellDelegate(QStyledItemDelegate):
         if event.type() == QEvent.Type.FocusOut:
             return True
 
-        if isinstance(event, QKeyEvent) and isinstance(object, CellEditor):  # noqa: SIM102
+        if (  # noqa: SIM102
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and isinstance(object, CellEditor)
+        ):  # noqa: RUF100, SIM102
             if object.state() == QListView.State.EditingState:
                 object.keyPressEvent(event)
                 return True
@@ -1335,28 +1372,30 @@ class Table(BaseTable):
             self.scroll_to_index(self.currentIndex().row(), self.currentIndex().column())
 
     def go_to_index(self, by_row: int, by_column: int) -> None:
-        row_index = self.currentIndex().row()
-        col_index = self.currentIndex().column()
-        
+        row_index = self.verticalHeader().visualIndex(self.currentIndex().row())
+        col_index = self.horizontalHeader().visualIndex(self.currentIndex().column())
+
         row_index += by_row
         col_index += by_column
-        new_index = self.index(row_index, col_index)
 
-        if row_index < 0 or col_index < 0:
-            row_index = 0 if row_index < 0 else row_index
-            col_index = 0 if col_index < 0 else col_index
+        row_index = max(row_index, 0)
+        col_index = max(col_index, 0)
+
+        new_index = self.model().index(
+            self.verticalHeader().logicalIndex(row_index),
+            self.horizontalHeader().logicalIndex(col_index),
+        )
 
         if self.isRowHidden(row_index):
             self.scroll_to_index(row_index, col_index)
 
         if new_index.isValid():
             self.close_active_editor()
-            if row_index != self._frozen_row:
-                self.edit(new_index)
+            self.edit(new_index)
+            if row_index != self.frozen_table.frozen_row:
                 self.setCurrentIndex(new_index)
             else:
-                self.frozen_table.edit(new_index)
-                self.setCurrentIndex(new_index)
+                self.go_to_index(by_row, by_column)
 
     # View mode handling
 
@@ -1495,7 +1534,7 @@ class Table(BaseTable):
 
     def keyPressEvent(self, e: QKeyEvent):
         if Qt.KeyboardModifier.ControlModifier in e.keyCombination().keyboardModifiers():
-            match e.key()
+            match e.key():
                 case Qt.Key.Key_Down:
                     self.scroll_by(1)
                     e.accept()
@@ -1513,7 +1552,11 @@ class Table(BaseTable):
                     e.accept()
                     return
 
-        elif not e.keyboardModifiers():
+        elif Qt.KeyboardModifier.AltModifier in e.keyCombination().keyboardModifiers():
+            e.ignore()
+            return
+
+        elif not e.modifiers():
             match e.key():
                 case Qt.Key.Key_Down:
                     self.go_to_index(1, 0)

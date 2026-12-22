@@ -38,10 +38,15 @@ def core() -> QApplication:
     return QApplication.instance()
 
 
-class ClipboardStatus(QObject):
+class ClipboardSignal(QObject):
     contentChanged = pyqtSignal(ClipboardContent)
+
+
+class ClipboardStatus(QObject):
+    _signal_obj = ClipboardSignal()
     _content_type = ClipboardContent.NotParsable
     _element_def = None
+    contentChanged = _signal_obj.contentChanged
 
     @classmethod
     def update(cls) -> None:
@@ -54,6 +59,7 @@ class ClipboardStatus(QObject):
 
         cls._element_def = definition_for_mime_data(mime_data)
 
+        cls._content_type = ClipboardContent.ElementData
         cls.contentChanged.emit(
             ClipboardContent.ElementData if cls._element_def else ClipboardContent.NotParsable
         )
@@ -62,7 +68,7 @@ class ClipboardStatus(QObject):
     def content_type(cls) -> ClipboardContent:
         return cls._content_type
 
-    @classmethod()
+    @classmethod
     def element_definition(cls) -> BaseElementDefinitions | None:
         return cls._element_def
 
