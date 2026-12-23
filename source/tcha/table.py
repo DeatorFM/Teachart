@@ -981,11 +981,6 @@ class BaseTable(QTableView):
                 self.edit(index)
                 e.accept()
                 return
-        elif e.button() == Qt.MouseButton.RightButton:
-            self.setCurrentIndex(index)
-        #     self.selectionModel().select(index, QItemSelectionModel.SelectionFlag.Select)
-        #     e.accept()
-        #     return
         super().mousePressEvent(e)
 
     def dropEvent(self, event: QDropEvent):
@@ -1371,7 +1366,7 @@ class Table(BaseTable):
         if self.currentIndex().isValid():
             self.scroll_to_index(self.currentIndex().row(), self.currentIndex().column())
 
-    def go_to_index(self, by_row: int, by_column: int) -> None:
+    def change_index_by(self, by_row: int, by_column: int) -> None:
         row_index = self.verticalHeader().visualIndex(self.currentIndex().row())
         col_index = self.horizontalHeader().visualIndex(self.currentIndex().column())
 
@@ -1395,7 +1390,7 @@ class Table(BaseTable):
             if row_index != self.frozen_table.frozen_row:
                 self.setCurrentIndex(new_index)
             else:
-                self.go_to_index(by_row, by_column)
+                self.change_index_by(by_row, by_column)
 
     # View mode handling
 
@@ -1559,19 +1554,19 @@ class Table(BaseTable):
         elif not e.modifiers():
             match e.key():
                 case Qt.Key.Key_Down:
-                    self.go_to_index(1, 0)
+                    self.change_index_by(1, 0)
                     e.accept()
                     return
                 case Qt.Key.Key_Up:
-                    self.go_to_index(-1, 0)
+                    self.change_index_by(-1, 0)
                     e.accept()
                     return
                 case Qt.Key.Key_Right:
-                    self.go_to_index(0, 1)
+                    self.change_index_by(0, 1)
                     e.accept()
                     return
                 case Qt.Key.Key_Left:
-                    self.go_to_index(0, -1)
+                    self.change_index_by(0, -1)
                     e.accept()
                     return
 
