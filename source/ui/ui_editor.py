@@ -35,7 +35,7 @@ from tcha.utils import debug_enabled
 from ui.commons import MultiLabelAction, NoteEdit, SearchableComboBox, SwitchAction
 
 
-class Ui_Editor(object):
+class Ui_Editor(object):  # noqa: UP004
     def adjust_tables_size(self, height: int) -> None:
         frozen_table_height = min(self.split_table.height() // 2, height)
         table_height = self.table.height() - frozen_table_height
